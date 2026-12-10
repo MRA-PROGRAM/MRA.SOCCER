@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MRA SOCCER</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151d;color:#f5f7fb;font-family:Tahoma,Arial,sans-serif;display:flex;justify-content:center;min-height:100vh;padding:18px}
+.app{width:min(980px,100%);display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.logo{font-size:28px;font-weight:900;letter-spacing:2px;color:#e8bd54}.logo span{color:#fff}
+.panel{background:#1b2430;border:1px solid #303d4e;border-radius:16px;padding:12px 16px}
+.score{display:flex;align-items:center;justify-content:center;gap:22px;font-size:20px;font-weight:bold}
+.score strong{font-size:32px;color:#f5ca62}.team{display:flex;align-items:center;gap:8px}.dot{width:13px;height:13px;border-radius:50%;display:inline-block}
+.blue{background:#48a8ff}.red{background:#ff6262}
+#status{text-align:center;color:#cbd5e1;font-size:14px;margin-top:8px}
+.game-wrap{background:#1b2430;padding:12px;border-radius:18px;border:1px solid #303d4e}
+canvas{display:block;width:100%;height:auto;border-radius:12px;touch-action:none;background:#16844d}
+.controls{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+button{border:0;border-radius:10px;padding:11px 16px;background:#e8bd54;color:#18202a;font-weight:bold;font-size:14px;cursor:pointer}
+button.secondary{background:#344255;color:#f5f7fb}
+small{color:#aab7c8;line-height:1.8}
+@media(max-width:520px){body{padding:9px}.score{gap:10px;font-size:15px}.score strong{font-size:25px}.panel{padding:10px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div class="logo">MRA <span>SOCCER</span></div><div class="panel">بازی رومیزی فوتبال دو نفره</div></header>
+<div class="panel">
+ <div class="score">
+  <div class="team"><i class="dot blue"></i> آبی <strong id="blueScore">0</strong></div>
+  <span>:</span>
+  <div class="team"><strong id="redScore">0</strong> قرمز <i class="dot red"></i></div>
+ </div>
+ <div id="status">نوبت تیم آبی است؛ یکی از مهره‌ها را بکش و رها کن.</div>
+</div>
+<div class="game-wrap"><canvas id="field" width="900" height="560"></canvas></div>
+<div class="panel controls">
+ <div><button id="restart">شروع دوباره</button> <button class="secondary" id="reset">چیدمان مجدد</button></div>
+ <small>روش بازی: روی مهره خودت بزن، به عقب بکش و رها کن تا در جهت مخالف ضربه بزند. هر بار فقط یک مهره حرکت می‌کند.</small>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('field'),ctx=canvas.getContext('2d');
+const W=900,H=560, goalH=170, goalDepth=24, R=23, ballR=12;
+let pieces=[],ball,turn='blue',scores={blue:0,red:0},drag=null,aim=null,moving=false,shots=0;
+const statusEl=document.getElementById('status');
+function setup(){
+ pieces=[
+  {x:145,y:280,team:'blue'},{x:270,y:145,team:'blue'},{x:270,y:280,team:'blue'},{x:270,y:415,team:'blue'},
+  {x:755,y:280,team:'red'},{x:630,y:145,team:'red'},{x:630,y:280,team:'red'},{x:630,y:415,team:'red'}
+ ];
+ ball={x:450,y:280,vx:0,vy:0};turn='blue';shots=0;drag=null;aim=null;moving=false;updateStatus();draw();
+}
+function updateStatus(){
+ statusEl.textContent=moving?'توپ و مهره‌ها در حال حرکت‌اند...':`نوبت تیم ${turn==='blue'?'آبی':'قرمز'} است؛ مهره را بکش و رها کن.`;
+ document.getElementById('blueScore').textContent=scores.blue;
+ document.getElementById('redScore').textContent=scores.red;
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ ctx.fillStyle='#16844d';ctx.fillRect(0,0,W,H);
+ for(let i=0;i<10;i++){ctx.fillStyle=i%2?'rgba(255,255,255,.025)':'rgba(0,0,0,.025)';ctx.fillRect(i*90,0,90,H)}
+ ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=4;
+ ctx.strokeRect(35,25,W-70,H-50);
+ ctx.beginPath();ctx.moveTo(450,25);ctx.lineTo(450,H-25);ctx.stroke();
+ ctx.beginPath();ctx.arc(450,280,75,0,Math.PI*2);ctx.stroke();
+ ctx.beginPath();ctx.arc(450,280,5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+ // penalty areas and goals
+ ctx.strokeRect(35,170,115,220);ctx.strokeRect(W-150,170,115,220);
+ ctx.strokeRect(0,195,35,170);ctx.strokeRect(W-35,195,35,170);
+ ctx.fillStyle='#d9e3ed';ctx.fillRect(0,195,12,170);ctx.fillRect(W-12,195,12,170);
+ ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;
+ ctx.beginPath();ctx.arc(110,280,5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(790,280,5,0,Math.PI*2);ctx.stroke();
+ pieces.forEach(p=>drawPiece(p));
+ drawBall();
+ if(drag&&aim){
+  ctx.strokeStyle='#ffe08a';ctx.lineWidth=4;ctx.setLineDash([9,7]);ctx.beginPath();ctx.moveTo(drag.x,drag.y);ctx.lineTo(aim.x,aim.y);ctx.stroke();ctx.setLineDash([]);
+  let dx=drag.x-aim.x,dy=drag.y-aim.y,len=Math.hypot(dx,dy),power=Math.min(1,len/130);
+  ctx.fillStyle='#fff';ctx.font='bold 18px Tahoma';ctx.fillText('قدرت '+Math.round(power*100)+'٪',drag.x+18,drag.y-35);
+ }
+}
+function drawPiece(p){
+ ctx.save();ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=10;ctx.shadowOffsetY=5;
+ ctx.beginPath();ctx.arc(p.x,p.y,R,0,Math.PI*2);ctx.fillStyle=p.team==='blue'?'#238de5':'#e94d58';ctx.fill();
+ ctx.shadowColor='transparent';ctx.lineWidth=4;ctx.strokeStyle=p.team==='blue'?'#bce3ff':'#ffc2c6';ctx.stroke();
+ ctx.beginPath();ctx.arc(p.x-7,p.y-7,5,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,.5)';ctx.fill();ctx.restore();
+}
+function drawBall(){
+ ctx.save();ctx.shadowColor='rgba(0,0,0,.4)';ctx.shadowBlur=7;ctx.shadowOffsetY=3;
+ ctx.beginPath();ctx.arc(ball.x,ball.y,ballR,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+ ctx.shadowColor='transparent';ctx.strokeStyle='#26313d';ctx.lineWidth=2;ctx.stroke();
+ ctx.beginPath();ctx.arc(ball.x,ball.y,4,0,Math.PI*2);ctx.fillStyle='#26313d';ctx.fill();ctx.restore();
+}
+function pos(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+canvas.addEventListener('pointerdown',e=>{
+ if(moving)return;const q=pos(e);
+ for(let i=pieces.length-1;i>=0;i--){let p=pieces[i];if(p.team===turn&&Math.hypot(p.x-q.x,p.y-q.y)<R+8){drag=p;aim=q;canvas.setPointerCapture(e.pointerId);draw();return}}
+});
+canvas.addEventListener('pointermove',e=>{if(drag){aim=pos(e);draw()}});
+canvas.addEventListener('pointerup',e=>{
+ if(!drag)return;let q=pos(e),dx=drag.x-q.x,dy=drag.y-q.y,len=Math.hypot(dx,dy);
+ if(len>8){let power=Math.min(1,len/130),scale=power*13;drag.vx=dx/len*scale;drag.vy=dy/len*scale;moving=true;shots++;updateStatus()}
+ drag=null;aim=null;draw();
+});
+function collide(a,b,ra,rb,restitution=.92){
+ let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),min=ra+rb;
+ if(d===0){dx=.01;d=.01}
+ if(d<min){
+  let nx=dx/d,ny=dy/d,overlap=min-d;
+  a.x-=nx*overlap/2;a.y-=ny*overlap/2;b.x+=nx*overlap/2;b.y+=ny*overlap/2;
+  let rvx=(b.vx||0)-(a.vx||0),rvy=(b.vy||0)-(a.vy||0),along=rvx*nx+rvy*ny;
+  if(along<0){let impulse=-(1+restitution)*along/2;a.vx=(a.vx||0)-impulse*nx;a.vy=(a.vy||0)-impulse*ny;b.vx=(b.vx||0)+impulse*nx;b.vy=(b.vy||0)+impulse*ny}
+ }
+}
+function wall(o,r){
+ if(o.y-r<25){o.y=25+r;o.vy=Math.abs(o.vy)*.82}
+ if(o.y+r>H-25){o.y=H-25-r;o.vy=-Math.abs(o.vy)*.82}
+ // side walls, except goal mouth
+ if(o.x-r<35 && (o.y<195||o.y>365)){o.x=35+r;o.vx=Math.abs(o.vx)*.82}
+ if(o.x+r>W-35 && (o.y<195||o.y>365)){o.x=W-35-r;o.vx=-Math.abs(o.vx)*.82}
+}
+function score(team){
+ scores[team]++;document.getElementById(team+'Score').textContent=scores[team];
+ statusEl.textContent=`گل برای تیم ${team==='blue'?'آبی':'قرمز'}!`;
+ setupAfterGoal();
+}
+function setupAfterGoal(){pieces=[
+ {x:145,y:280,team:'blue'},{x:270,y:145,team:'blue'},{x:270,y:280,team:'blue'},{x:270,y:415,team:'blue'},
+ {x:755,y:280,team:'red'},{x:630,y:145,team:'red'},{x:630,y:280,team:'red'},{x:630,y:415,team:'red'}];
+ ball={x:450,y:280,vx:0,vy:0};turn=turn==='blue'?'red':'blue';moving=false;updateStatus();draw()}
+function physics(){
+ let all=[...pieces,ball];
+ for(let o of all){
+  o.vx=(o.vx||0)*.986;o.vy=(o.vy||0)*.986;
+  o.x+=o.vx;o.y+=o.vy;
+  wall(o,o===ball?ballR:R);
+  if(Math.abs(o.vx)<.035)o.vx=0;if(Math.abs(o.vy)<.035)o.vy=0;
+ }
+ for(let i=0;i<pieces.length;i++)for(let j=i+1;j<pieces.length;j++)collide(pieces[i],pieces[j],R,R,.88);
+ for(let p of pieces)collide(p,ball,R,ballR,.94);
+ // Goal detection: ball crosses the end line inside the opening
+ if(ball.x<12&&ball.y>195&&ball.y<365){score('red');return}
+ if(ball.x>W-12&&ball.y>195&&ball.y<365){score('blue');return}
+ let movingNow=all.some(o=>Math.abs(o.vx||0)>.09||Math.abs(o.vy||0)>.09);
+ if(!movingNow&&moving){moving=false;turn=turn==='blue'?'red':'blue';updateStatus()}
+}
+function loop(){if(moving)physics();draw();requestAnimationFrame(loop)}
+document.getElementById('restart').onclick=()=>{scores={blue:0,red:0};setup()};
+document.getElementById('reset').onclick=()=>{setup()};
+setup();loop();
+</script>
+</body>
+</html>
